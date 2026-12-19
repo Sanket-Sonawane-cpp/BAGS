@@ -1,0 +1,627 @@
+%%%%%%%%%%%%%%%%%%%% Paper.tex %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+% Multi-Class Road Hazard Detection System for Vehicles with Smart
+% Navigation, written on the Springer proceedings template in
+% ..\Springer Conference templates\Paper.tex (class svproc).
+%
+% Compile with pdflatex, bibtex, pdflatex, pdflatex (Overleaf does this).
+% Needs svproc.cls, ref.bib and the four PNG files in Figures\.
+% Every figure and table is upright (portrait), as in the template.
+%
+%%%%%%%%%%%%%%%% Springer %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\documentclass{svproc}
+
+% ---- packages from the Springer template ----
+\usepackage{url}
+\usepackage{helvet}         % selects Helvetica as sans-serif font
+\usepackage{courier}        % selects Courier as typewriter font
+\usepackage{color}
+\usepackage{makeidx}         % allows index generation
+\usepackage{graphicx}        % standard LaTeX graphics tool
+\usepackage[misc]{ifsym}
+\usepackage{multicol}
+\usepackage[bottom]{footmisc}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage[center]{caption}
+\usepackage{longtable}
+\usepackage{rotating}
+\usepackage{amsmath}
+\usepackage{subfigure}
+\usepackage[cp1251]{inputenc}
+\def\UrlFont{\rmfamily}
+
+% ---- added for this paper ----
+\usepackage{array}           % wrapped columns in Table 1
+\usepackage{pifont}          % check and cross marks in Table 1
+\usepackage{tikz}            % system architecture diagram (Fig. 1)
+\usetikzlibrary{arrows.meta,fit,backgrounds,calc}
+\newcommand{\bt}[2]{{\footnotesize\bfseries #1}\\[2pt]#2}
+
+\newcommand{\cmark}{\ding{51}}
+\newcommand{\xmark}{\ding{55}}
+\newcommand{\pmark}{$\circ$}
+
+\begin{document}
+\mainmatter              % start of a contribution
+%
+\title{Multi-Class Road Hazard Detection System for Vehicles with Smart Navigation}
+%
+\titlerunning{Road Hazard Detection with Smart Navigation}
+%
+\author{Gayatri Potbhare \and Bhagyashree Patil \and Aditya Waghmare \and
+Sanket Sonawane \and Sunil Bhirud \and Amit Joshi \and Suraj Sawant}
+%
+\authorrunning{Gayatri Potbhare et al.}
+%
+\tocauthor{Gayatri Potbhare, Bhagyashree Patil, Aditya Waghmare, Sanket Sonawane,
+Sunil Bhirud, Amit Joshi, and Suraj Sawant}
+%
+\institute{Department of Computer Engineering, COEP Technological University,
+Pune, India\\
+\email{\{potbharegm24, patilbr23, waghmareas23, sonawanesr23, sgbhirud, adj, sts\}.comp@coeptech.ac.in}}
+
+\maketitle              % typeset the title of the contribution
+
+\begin{abstract}
+Vision-based accident detection typically depends on fixed CCTV cameras or GPU hardware, while crowdsourced navigation relies on manual reports, so nearby drivers are rarely warned in time. This paper presents an end-to-end in-vehicle system that detects and shares road hazards in real time on low-cost hardware. A lightweight YOLO detector, evaluated with YOLO11n and YOLO26n, recognises accidents, fallen objects, and flooding. A lightweight server merges repeated reports, estimates hazard locations, and confirms incidents through independent reports or a single high-confidence detection. Hazards are cleared when passing vehicles no longer detect them, replacing fixed expiry timers. Direction-aware reporting prevents opposite-carriageway hazards from triggering needless rerouting or affecting clearance. Confirmed hazards reach nearby and affected drivers via standard push notifications, enabling automatic rerouting. On a four-class dataset, YOLO26n outperforms YOLO11n in detection accuracy (AP@50/mAP@50) with no device-side postprocessing, though at their validation-selected operating points the two trade places on realised test-split recall and false-alarm rate. Analysis using measured detection rates shows that multi-vehicle confirmation reduces false reroutes, report-based clearance removes resolved hazards faster than fixed expiry, and direction-aware localisation improves hazard placement.
+\keywords{road hazard detection, accident detection, YOLO, crowdsourcing,
+vehicle rerouting, intelligent transportation systems}
+\end{abstract}
+
+
+
+% ---------------------------------------------------------------------
+\section{Introduction}\label{sec:intro}
+
+Vehicles arriving at speed at a collision, a fallen tree or a flooded
+underpass risk secondary crashes~\cite{who2023road}, and the blockage
+spreads congestion upstream. Detecting such a hazard matters only if
+approaching drivers are warned and diverted in time. Yet vision-based
+traffic accident detection (TAD) has mostly treated detection as the end
+goal~\cite{fang2024survey}: systems are evaluated on detection and
+false-alarm rates over recorded
+video~\cite{ijjina2019cctv,ghahremannezhad2022realtime,chand2020dashcam}
+and run on stationary cameras or desktop
+GPUs~\cite{ghahremannezhad2022realtime,chand2020dashcam}. Ego-centric
+methods anticipate crashes from in-vehicle
+video~\cite{bao2020uncertainty,yao2023dota}, but their output stays with
+the recording vehicle, and any alert goes to emergency services rather
+than nearby traffic~\cite{chand2020dashcam,chang2019deepcrash}. Fallen
+debris~\cite{lis2024erasing} and roadway
+floodwater~\cite{sarp2022floodwater} are studied as segmentation
+problems whose results are not shared with other drivers.
+
+Crowdsourced navigation applications such as Waze deliver incident
+reports about 9.8~minutes earlier than probe-based detection, but
+capture only 43\% of officially logged
+incidents~\cite{aminnaseri2018waze}, rely on drivers tapping a screen,
+and cannot tell when an incident has ended. Reliability-weighted fusion
+filters false reports~\cite{senarath2020bayesian} but cannot create
+missing ones. Vehicle-to-everything (V2X) communication sends
+standardised hazard warnings
+automatically~\cite{campolo2019cv2x,etsi2019denm}, but needs dedicated
+radios and roadside units that most traffic lacks.
+
+Meanwhile, compact YOLO designs~\cite{terven2023yolo} such as
+YOLO11n~\cite{khanam2024yolo11} and the NMS-free
+YOLO26n~\cite{sapkota2025yolo26} are small enough for smartphones and
+in-vehicle AI chips, and the car's infotainment unit already provides
+the GPS, cellular link and display needed to exchange warnings. The
+closest prior system, RoadGuard~\cite{mashrafi2026roadguard}, runs a
+detector on a phone and recommends hazard-aware routes, but targets
+road-surface damage seen by a single vehicle.
+
+This paper presents a system that pairs on-device detection with
+peer-to-peer alerting. A nano-scale in-vehicle YOLO detector recognises
+accidents, fallen objects and flooding, so no video leaves the vehicle.
+A lightweight server merges independent reports, confirms a hazard
+before it can reroute traffic, and removes it once passing vehicles stop
+seeing it. Hazards are placed from where vehicles last saw them and
+tagged with their direction of travel, so traffic on the far carriageway
+is neither rerouted by them nor able to clear them. Confirmed blocking
+hazards are pushed to nearby and en-route vehicles, which reroute
+automatically.
+
+Section~\ref{sec:lit} reviews related work, Section~\ref{sec:method}
+describes the methodology, Section~\ref{sec:results} presents the
+evaluation, and Section~\ref{sec:conclusion} concludes the paper.
+
+% ---------------------------------------------------------------------
+\section{Literature Review}\label{sec:lit}
+
+\textbf{Crowdsensing of road conditions.} Pothole
+Patrol~\cite{eriksson2008pothole} equipped seven taxis in Boston with
+accelerometers and GPS and clustered repeated detections from different
+passes to suppress false positives. Nericell~\cite{mohan2008nericell}
+used the accelerometer, microphone and GPS of ordinary smartphones to
+detect potholes, bumps, braking and honking in Bangalore traffic. Both
+sense a hazard only after a car has driven over it and build maps rather
+than warn approaching drivers. Maeda \textit{et al.}~\cite{maeda2018road}
+trained CNN detectors on 9,053 smartphone images to classify eight types
+of road damage, and the follow-up RDD2022 dataset~\cite{arya2024rdd2022}
+holds 47,420 images from six countries, including India. These works
+serve offline road surveys and do not share detections with other road
+users.
+
+\textbf{Accident detection and anticipation.} Ijjina \textit{et
+al.}~\cite{ijjina2019cctv} combined Mask R-CNN detection with centroid
+tracking on CCTV footage. Chand \textit{et al.}~\cite{chand2020dashcam}
+moved this pipeline to a dashcam and reported a 79.05\% detection rate at
+a 34.44\% false-alarm rate on a Tesla K80 GPU, with alerts meant for
+medical services and traffic police. Ghahremannezhad \textit{et
+al.}~\cite{ghahremannezhad2022realtime} paired YOLOv4 with Kalman-filter
+tracking and trajectory-conflict analysis and reached a 93.10\% detection
+rate and a 6.89\% false-alarm rate at 35 frames/s on a desktop GTX-745,
+and Nitilappool \textit{et al.}~\cite{nitilappool2026yolo} combined YOLO
+detection with Lucas-Kanade optical-flow tracking. From the vehicle's
+own camera, Chan \textit{et al.}~\cite{chan2016anticipating} anticipated
+accidents with a dynamic-spatial-attention recurrent network, later work
+added uncertainty modelling with graph convolution~\cite{bao2020uncertainty},
+unsupervised anomaly detection~\cite{yao2023dota} and context-aware
+attention~\cite{liao2024crash}, and the Nexar dataset provides 1,500
+dashcam clips for collision prediction~\cite{moura2025nexar}. These
+methods are evaluated offline on GPUs and protect only the car whose
+camera sees the event~\cite{fang2024survey}.
+
+\textbf{Fallen objects and flooding.} Lost cargo and debris are usually
+treated as obstacle segmentation for autonomous driving~\cite{lis2024erasing},
+and a lightweight YOLOv8n has been proposed for highway
+debris~\cite{zheng2024debris}. For flooding, Sarp \textit{et
+al.}~\cite{sarp2022floodwater} compared deep networks for detecting
+floodwater on roadways, and Qiu \textit{et al.}~\cite{qiu2025flood}
+graded flood levels from submerged buses with YOLOv8. None of these
+works shares its result with other vehicles.
+
+\textbf{Sharing hazards between vehicles.} DeepCrash~\cite{chang2019deepcrash}
+detects collisions on a cloud server from connected-vehicle data and
+issues emergency notifications. Waze reports are timely but cover fewer
+than half of recorded incidents~\cite{aminnaseri2018waze}, and
+reliability-weighted fusion filters some false
+reports~\cite{senarath2020bayesian}. More generally, truth-discovery
+methods estimate the reliability of noisy sources and combine their
+claims~\cite{li2016truth}, and V2X cooperative perception shares what
+vehicles sense beyond each one's own view~\cite{huang2025v2x}.
+ODAS~\cite{umakirthika2018odas} infers speed breakers and barricades from
+each vehicle's speed and steering angle and lets a cloud server combine
+the reports of different vehicles before alerting approaching drivers.
+It uses no camera and describes no way of removing an obstacle that has
+gone. Closest to this work, RoadGuard~\cite{mashrafi2026roadguard} runs an
+INT8 YOLOv8n TensorFlow Lite model on an Android phone, fuses it with GPS
+and motion sensors to detect potholes, cracks and speed breakers, warns
+the driver and recommends safer routes by hazard density. Its warnings
+serve the phone that made the detection, and hazards are not shared with
+other vehicles.
+
+\textbf{Efficient detectors on the edge.} YOLO~\cite{redmon2016yolo}
+reframed detection as a single regression from image to boxes, and its
+successors refined the backbone, neck and head~\cite{terven2023yolo}.
+YOLOv10~\cite{wang2024yolov10} trained detectors that need no non-maximum
+suppression (NMS), a design that YOLO26 adopts~\cite{sapkota2025yolo26}.
+Integer quantisation~\cite{jacob2018quantization} and benchmarks of more
+than 550 YOLO variants on embedded hardware~\cite{lazarevich2023yolobench}
+show that nano-scale detectors fit mobile devices.
+
+Table~\ref{tab:gap} summarises the comparison. Prior systems either
+detect a hazard without informing anyone else, or share incidents
+without automatic detection, verification or clearance.
+
+\begin{table}
+\renewcommand{\arraystretch}{1.3}
+\centering
+\scriptsize
+\caption{Comparison with prior work. OD: detection runs on the vehicle,
+AO: alerts other vehicles, MV: multi-vehicle verification, AC: automatic
+clearance, DA: direction aware, RR: rerouting, VS: video stays on the
+vehicle (\cmark\ yes, \pmark\ partial, \xmark\ no)}
+\label{tab:gap}
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{>{\raggedright\arraybackslash}p{2.8cm} >{\raggedright\arraybackslash}p{2.0cm} >{\raggedright\arraybackslash}p{2.0cm} ccccccc}
+\hline
+Work & Hazards & Platform & OD & AO & MV & AC & DA & RR & VS\\
+\hline
+Pothole Patrol~\cite{eriksson2008pothole} & Road anomaly & Taxi sensors, server & \cmark & \xmark & \cmark & \xmark & \xmark & \xmark & n/a\\
+Chand \textit{et al.}~\cite{chand2020dashcam} & Accident & Dashcam, K80 GPU & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark\\
+Ghahremannezhad \textit{et al.}~\cite{ghahremannezhad2022realtime} & Accident & CCTV, GTX-745 & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark\\
+Zheng \textit{et al.}~\cite{zheng2024debris} & Highway debris & Camera, GPU & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark\\
+Qiu \textit{et al.}~\cite{qiu2025flood} & Flood level & Social-media images & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark\\
+DeepCrash~\cite{chang2019deepcrash} & Crash & Connected vehicles, cloud & \xmark & \pmark & \xmark & \xmark & \xmark & \xmark & n/a\\
+ODAS~\cite{umakirthika2018odas} & Speed breaker, barricade & Vehicle sensors, cloud & \cmark & \cmark & \cmark & \xmark & \xmark & \pmark & n/a\\
+RoadGuard~\cite{mashrafi2026roadguard} & Road damage & Android phone & \cmark & \xmark & \xmark & \xmark & \xmark & \pmark & \cmark\\
+Waze~\cite{aminnaseri2018waze,senarath2020bayesian} & Incidents (manual) & Driver reports & n/a & \cmark & \pmark & \pmark & \xmark & \cmark & n/a\\
+\hline
+\textbf{Proposed} & Accident, fallen object, flood & Phone (prototype) & \cmark & \cmark & \cmark & \cmark & \cmark & \cmark & \cmark\\
+\hline
+\end{tabular}
+\end{table}
+
+% ---------------------------------------------------------------------
+\section{Proposed Methodology}\label{sec:method}
+
+This section describes the system as an in-vehicle pipeline that
+detects road hazards on-device and shares them with other vehicles
+through a server. Fig.~\ref{fig:architecture} shows its three parts:
+(a) the reporting vehicle, which detects hazards and sends only
+detection events, (b) the server, which merges and confirms them, and
+(c) an approaching vehicle, which is alerted and reroutes. In the
+prototype a single Android phone acts as camera, detector and
+navigation unit.
+
+\begin{figure}[!t]
+\centering
+\resizebox{\textwidth}{!}{%
+\sffamily
+\begin{tikzpicture}[
+  blk/.style   = {draw, thick, rounded corners=3pt, fill=white,
+                  minimum width=3.4cm, minimum height=2.2cm,
+                  text width=3.2cm, align=center, font=\sffamily\footnotesize},
+  arr/.style   = {-{Latex[length=2mm,width=1.8mm]}, thick},
+  darr/.style  = {{Latex[length=2mm,width=1.8mm]}-{Latex[length=2mm,width=1.8mm]}, thick},
+  panel/.style = {draw, dashed, rounded corners=6pt, inner xsep=8pt, inner ysep=8pt},
+  plbl/.style  = {font=\sffamily\normalsize\bfseries, anchor=north west},
+  note/.style  = {font=\sffamily\footnotesize\itshape, fill=white, inner sep=1.5pt}
+]
+
+% ---- (a) Reporting vehicle ----
+\node[blk] (a1) at (0,0)    {\bt{Camera frame}{Windshield dashcam, newest frame, 1 per 300\,ms ($\approx$3\,fps)}};
+\node[blk] (a2) at (4.3,0)  {\bt{Pre-processing}{Letterbox to $640\times640$}};
+\node[blk] (a3) at (8.6,0)  {\bt{On-device inference}{YOLO26n / YOLO11n on the dashcam}};
+\node[blk] (a4) at (12.9,0) {\bt{Per-class filtering}{keep box if score $\geq \tau_c$ (NMS for YOLO11n only)}};
+\node[blk] (a5) at (17.2,0) {\bt{Tagging and upload}{Infotainment unit adds GPS, heading, $t$; ping every 15--30\,s}};
+\draw[arr] (a1) -- (a2);
+\draw[arr] (a2) -- (a3);
+\draw[arr] (a3) -- (a4);
+\draw[arr] (a4) -- (a5);
+
+% ---- (b) Backend server ----
+\node[blk] (b1) at (17.2,-4.0) {\bt{Server ingest}{Detection events, location pings}};
+\node[blk] (b2) at (12.9,-4.0) {\bt{Hazard fusion}{Merge if same class and within 50\,m (Eq.~(\ref{eq:merge})); update $\mathcal{H}(h)$, $t_{\mathrm{last}}$}};
+\node[blk] (b3) at (8.6,-4.0)  {\bt{Localisation}{Mean of pass-end sightings (Eq.~(\ref{eq:locate}))}};
+\node[blk] (b4) at (4.3,-4.0)  {\bt{Confirmation}{$|\mathcal{C}(h)| \geq 2$ or $p_{\max} \geq 0.8$ (Eq.~(\ref{eq:confirm}))}};
+\node[blk] (b5) at (0,-4.0)    {\bt{Direction-aware targeting}{Same-way test ($\leq 60^\circ$); $\leq 2$\,km or route polyline}};
+\node[blk] (bc) at (17.2,-6.8) {\bt{Lifetime \& clearance}{Remove after 2 not-seen votes newer than last sighting, or at lifetime expiry}};
+\draw[arr] (b1) -- (b2);
+\draw[arr] (b2) -- (b3);
+\draw[arr] (b3) -- (b4);
+\draw[arr] (b4) -- (b5);
+
+% hazard store (cylinder)
+\def\dbL{5.5}\def\dbR{14.6}\def\dbT{-6.4}\def\dbB{-7.2}\def\ry{0.2}
+\pgfmathsetmacro{\rx}{(\dbR-\dbL)/2}
+\pgfmathsetmacro{\dbC}{(\dbR+\dbL)/2}
+\filldraw[thick, fill=gray!18]
+  (\dbL,\dbT) -- (\dbL,\dbB)
+  arc[start angle=180, end angle=360, x radius=\rx, y radius=\ry]
+  -- (\dbR,\dbT)
+  arc[start angle=0, end angle=180, x radius=\rx, y radius=\ry] -- cycle;
+\draw[thick, fill=gray!18] (\dbC,\dbT) ellipse [x radius=\rx, y radius=\ry];
+\node[font=\sffamily\footnotesize] at (\dbC,{(\dbT+\dbB)/2-0.1})
+  {Hazard store: hazards $\cdot$ sightings $\cdot$ votes $\cdot$ vehicles};
+
+\coordinate (dbBL) at (\dbL,\dbB-\ry);
+\draw[darr] (b3.south) -- (8.6,-6.25);
+\draw[darr] (b2.south) -- (12.9,-6.25);
+\draw[darr] (bc.west) -- (\dbR,-6.8);
+
+% ---- (c) Approaching vehicle ----
+\node[blk, fill=gray!18] (c1) at (0,-10.9)    {\bt{Push notification}{Delivered to the infotainment unit}};
+\node[blk] (c2) at (4.3,-10.9)  {\bt{Alert handling}{Warning shown to the driver}};
+\node[blk] (c3) at (8.6,-10.9)  {\bt{Avoid test}{confirmed \& blocking class \& same-way \& on route}};
+\node[blk] (c4) at (12.9,-10.9) {\bt{Hazard-aware rerouting}{Routes passing it are dropped, fastest kept; re-offered when cleared}};
+\node[blk, dashed] (c5) at (17.2,-10.9) {\bt{Not-seen vote}{Same-way vehicle passes the hazard without seeing it}};
+\draw[arr] (c1) -- (c2);
+\draw[arr] (c2) -- (c3);
+\draw[arr] (c3) -- (c4);
+
+% ---- panels ----
+\coordinate (aTop) at ($(a1.north west)+(0,0.75)$);
+\coordinate (bTop) at ($(b5.north west)+(0,0.75)$);
+\coordinate (cTop) at ($(c1.north west)+(0,0.75)$);
+\begin{scope}[on background layer]
+  \node[panel, fit={(a1) (a5) (aTop)}] (pa) {};
+  \node[panel, fit={(b1) (b5) (bc) (dbBL) (bTop)}] (pb) {};
+  \node[panel, fit={(c1) (c5) (cTop)}] (pc) {};
+\end{scope}
+\node[plbl] at ($(pa.north west)+(0.2,-0.12)$) {(a) Reporting vehicle: dashcam + infotainment unit};
+\node[plbl] at ($(pb.north west)+(0.2,-0.12)$) {(b) Backend server};
+\node[plbl] at ($(pc.north west)+(0.2,-0.12)$) {(c) Approaching vehicle: dashcam + infotainment unit};
+
+% ---- cross-panel arrows ----
+\draw[arr] (a5.south) -- (b1.north)
+  node[note, midway, left=3pt, align=right]
+  {events + pings only\\ (no video leaves the vehicle)};
+\draw[arr] (b5.west) -- ++(-0.8,0) |- (c1.west)
+  node[note, pos=0.25, sloped, above] {push (nearby / same-way route)};
+\draw[arr, dashed] (c5.north) -- (bc.south)
+  node[note, midway, left=3pt] {not-seen vote};
+
+\end{tikzpicture}
+}
+\caption{\small{System architecture. (a) The reporting vehicle runs YOLO inference and uploads only detection events and location pings, never video. (b) The server merges and confirms hazards and pushes them to the vehicles they affect. (c) An approaching vehicle warns its driver, reroutes around confirmed blocking hazards and sends a not-seen vote when it passes a hazard without detecting it.}}
+\label{fig:architecture}
+\end{figure}
+
+
+
+\subsection{Detector and On-Device Inference}
+
+Two nano-scale detectors were trained, YOLO11n~\cite{khanam2024yolo11}
+and YOLO26n~\cite{sapkota2025yolo26}, for four classes:
+\texttt{accident}, \texttt{non\_accident} (a normal vehicle),
+\texttt{fallen\_object} and \texttt{flood}. YOLO26n drops the
+distribution focal loss and uses an NMS-free end-to-end
+head~\cite{sapkota2025yolo26}, so its exported graph needs no
+post-processing on the phone. The app bundles YOLO26n as a TensorFlow
+Lite model and lets the user switch to YOLO11n, whose raw output it
+decodes and filters with NMS. Frames are letterboxed to $640\times640$
+with grey padding, and the pipeline starts at most one inference every
+300\,ms on the newest frame. A box becomes a detection event only if its
+score clears a per-class threshold $\tau_c$, the lowest confidence at
+which class $c$ reaches 0.85 precision on the validation split, with a
+floor of 0.25. For YOLO26n this gives $\tau_{\mathrm{accident}}=0.365$,
+$\tau_{\mathrm{fallen\_object}}=0.436$ and $\tau_{\mathrm{flood}}=0.25$.
+Each event carries the class, confidence, GPS position, time, heading
+(above 2\,m/s only, because slower GPS bearings are noise) and a
+persistent vehicle identifier.
+
+\subsection{Hazard Fusion and Confirmation}
+
+A vehicle passing an accident reports it several times per second, and
+later vehicles report it again from slightly different positions. A
+sighting's position is the reporting vehicle's GPS fix, taken some way
+before the hazard and with 10 to 30\,m of GPS error. The server merges
+each sighting $s$ into the nearest live hazard $h$ of the same class
+whose position $x(h)$ satisfies
+\begin{equation}
+d_{\mathrm{hav}}\bigl(s, x(h)\bigr) \le R_m, \qquad R_m = 50\ \mathrm{m},
+\label{eq:merge}
+\end{equation}
+where $d_{\mathrm{hav}}$ is the haversine distance. Otherwise the
+sighting creates a new hazard at its own position. The camera keeps a
+hazard in view until shortly before the vehicle reaches it, so the
+\emph{last} sighting of a \emph{pass} (a run of sightings by the same
+vehicle with gaps of at most 60\,s) is its closest fix to the hazard.
+Letting $\mathcal{E}(h)$ be the final position of every pass recorded
+for $h$, the server places the hazard at
+\begin{equation}
+x(h) = \frac{1}{|\mathcal{E}(h)|}\sum_{e\,\in\,\mathcal{E}(h)} e,
+\label{eq:locate}
+\end{equation}
+updated with every new sighting. Vehicles approaching from opposite
+directions stop short on opposite sides of the hazard, so averaging
+their pass ends places the estimate between them, closer to the true
+position than any single sighting. Later sightings also refresh the
+time of the last sighting and add their vehicle and heading. Let
+$\mathcal{C}(h)$ be the
+set of distinct vehicles that reported $h$ and $p_{\max}(h)$ the highest
+confidence among them. Then
+\begin{equation}
+\mathrm{confirmed}(h) \iff |\mathcal{C}(h)| \ge 2 \ \lor\ p_{\max}(h) \ge 0.8 .
+\label{eq:confirm}
+\end{equation}
+The bound of 0.8 lies well above every $\tau_c$, so a single
+threshold-level report is shown only as a warning until a second vehicle
+corroborates it.
+
+\subsection{Direction Awareness, Alerting and Rerouting}
+
+The camera faces forward, so a hazard seen only by north-bound vehicles
+may lie on the far carriageway for south-bound ones. Each hazard keeps
+the latest heading of each reporter, and a vehicle is going the
+\emph{same way} if no heading is known or if its heading is within
+$60^\circ$ of a reporter's. A new hazard is pushed through Firebase Cloud
+Messaging~\cite{firebase2026fcm} to every other vehicle within 2\,km.
+When it becomes confirmed it is pushed again, now also to same-way
+vehicles whose active route passes within 50\,m of it, provided their
+route was updated in the last two minutes. Vehicles that reported the
+hazard are not alerted about it.
+
+A vehicle avoids a hazard only if it is confirmed, belongs to a blocking
+class (accident, fallen object or flood) and was reported from its own
+direction of travel. Other hazards are shown as warnings only. With
+OpenRouteService the app requests a route that keeps 60\,m clear of each
+blocking hazard, repeating the request up to three times. The public
+OSRM server~\cite{luxen2011osrm} cannot avoid points, so the app asks it
+for alternative routes and, if all of them pass a hazard, forces a
+detour through a point 400\,m or 1\,000\,m beside it. The route with the
+fewest blocking hazards wins, ties going to the quickest, and during a
+drive it is taken automatically after a 10\,s countdown.
+
+\subsection{Lifetime and Automatic Clearance}
+
+Each hazard expires a fixed time after its last sighting: 1\,h for
+accidents and fallen objects, 6\,h for floods and 10\,min for
+\texttt{non\_accident}. Lifetimes alone would keep diverting traffic
+around an accident cleared minutes earlier. The app therefore watches
+every known hazard of a class its model can detect. A pass starts when
+the vehicle comes within 150\,m, counts only if it comes within 40\,m
+and the model checks at least 10 frames, and ends 150\,m beyond. A pass
+without a detection sends a \emph{not-seen} vote, and votes from
+vehicles not going the same way are ignored. A hazard is removed once
+two distinct vehicles have voted since its last sighting, so stale votes
+cannot remove a hazard that reappears. A rerouted vehicle is then offered
+a quicker route if it saves at least 60\,s or 5\% of the remaining time.
+
+% ---------------------------------------------------------------------
+\section{Experimental Work}\label{sec:setup}
+
+The client is a Flutter 3.47.2 app for Android (Dart 3.13.2) running
+the detector via TensorFlow Lite on a windshield-mounted smartphone,
+standing in for the dashcam and infotainment unit. Inference tries the
+NNAPI or Metal delegate first, falls back to a GPU delegate on
+Android, then four CPU threads. The deployed YOLO26n
+export is 9.8 MB and the bundled YOLO11n export 10.6 MB. The server is
+a Python FastAPI service that keeps cars, hazards, sightings and
+not-seen votes in SQLite and pushes alerts through Firebase Cloud
+Messaging, with its rules covered by 21 server tests and 46 app unit
+tests.
+
+The dataset has 14\,659 YOLO-format images from five sources. The accident, vehicle and fallen-object images
+are Roboflow~\cite{roboflow2024} exports, the flood images come from the
+STURM-FloodDepth flooded-cars set~\cite{notarangelo2025sturm}, and
+clean-road images with no hazard were added as negatives to suppress
+false alarms. The train, validation and test splits hold 12\,604,
+1\,070 and 985 images, grouped by scene within each source so that no
+labelled scene appears in two splits.
+
+Both detectors were trained with Ultralytics~\cite{ultralytics2023} on
+a single local GPU from COCO-pretrained weights, using SGD with
+$\mathrm{lr}_0=0.01$, mosaic augmentation, seed 42, a 90-epoch budget
+and a patience of 30. Batch size was 11 for YOLO11n and automatic for
+YOLO26n. Each class is evaluated at its own deployment threshold
+$\tau_c$, the lowest confidence reaching 0.85 precision on the
+\emph{validation} split, so no test-split information is used to pick
+the operating point; precision and recall at $\tau_c$ are then read off
+the held-out test split (Section~\ref{sec:results}).
+
+
+
+% ---------------------------------------------------------------------
+\section{Evaluation}\label{sec:results}
+
+Without a vehicle fleet, the detector is measured on held-out data and the system-
+level rules of Section 3 are then analysed theoretically, with those measured rates
+as inputs, to show what they add beyond a standalone detector. All assumptions
+are stated explicitly.
+
+
+
+\subsection{Detector Results}
+
+Table~\ref{tab:det} reports the standard
+metrics~\cite{lin2014coco,padilla2021metrics} on the test split:
+precision $P$, recall $R$ and $F1$ at each class's validation-selected
+threshold $\tau_c$, AP@50, and the \emph{clean-road false-alarm rate},
+the fraction of the 197 hazard-free test images on which any class
+fires. YOLO26n leads on mAP@50 (0.855 against 0.845), on mAP@50-95
+(0.623 against 0.614) and on AP@50 for every class, most clearly on
+accident (0.903 against 0.875). At their validation-selected operating
+points, however, the two detectors trade places on some test-split
+figures: YOLO11n reaches a slightly higher accident recall (0.869
+against 0.859) and a marginally lower clean-road false-alarm rate
+(21.3\%, 42/197, against 21.8\%, 43/197). Both detectors' realised test
+precision now sits below the 0.85 validation target (e.g.\ 0.778 for
+YOLO11n and 0.820 for YOLO26n on accidents) and both false-alarm rates
+are higher than when $\tau_c$ was tuned directly on the test split --
+the expected cost of removing that leakage. YOLO11n keeps a slightly
+higher recall on fallen objects (0.674 against 0.672), and both models
+detect every flood instance, although the test split holds only 74 of
+them. Fallen objects remain the hardest hazard class for both models by
+AP@50.
+
+\begin{table}
+\renewcommand{\arraystretch}{1.3}
+\centering
+\scriptsize
+\caption{Test-split results at each class's deployment threshold $\tau_c$,
+selected on the validation split (see Section~\ref{sec:method})
+}
+\label{tab:det}
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{l ccccc ccccc}
+\hline
+ & \multicolumn{5}{c}{YOLO11n} & \multicolumn{5}{c}{YOLO26n}\\
+Class & $\tau_c$ & $P$ & $R$ & $F1$ & AP@50 & $\tau_c$ & $P$ & $R$ & $F1$ & AP@50\\
+\hline
+accident       & 0.364 & 0.778 & \textbf{0.869} & 0.821 & 0.875 & 0.365 & 0.820 & 0.859 & \textbf{0.839} & \textbf{0.903}\\
+non\_accident  & 0.458 & \textbf{0.870} & 0.575 & 0.692 & 0.734 & 0.429 & 0.862 & 0.596 & \textbf{0.704} & 0.746\\
+fallen\_object & 0.394 & \textbf{0.846} & \textbf{0.674} & \textbf{0.750} & 0.775 & 0.436 & 0.830 & 0.672 & 0.742 & 0.775\\
+flood          & 0.250 & 0.956 & 1.000 & 0.978 & 0.995 & 0.250 & \textbf{0.989} & 1.000 & \textbf{0.994} & 0.995\\
+\hline
+mAP@50         & \multicolumn{5}{c}{0.845} & \multicolumn{5}{c}{\textbf{0.855}}\\
+mAP@50-95      & \multicolumn{5}{c}{0.614} & \multicolumn{5}{c}{\textbf{0.623}}\\
+Clean-road false alarms & \multicolumn{5}{c}{\textbf{42/197 = 21.3\%}} & \multicolumn{5}{c}{43/197 = 21.8\%}\\
+\hline
+\end{tabular}
+\end{table}
+
+Fig.~\ref{fig:det} shows the precision--recall curves (panels (a) and
+(c)) and the normalised confusion matrices (panels (b) and (d)) of both
+models on the test split. The per-class AP and mAP@50 values in the
+curve legends are read from the same test-split evaluation run as
+Table~\ref{tab:det} and agree with it exactly. Across the full confidence sweep used to build Table~\ref{tab:det},
+YOLO26n recovers 83\% of accidents and 96\% of fallen objects
+(panel (d)), and most misses are predicted as background rather than as
+another hazard class.
+
+\begin{figure}[t]
+\centering
+\subfigure[YOLO11n precision--recall curve]{\includegraphics[width=0.49\textwidth]{Figures/YOLO11n_BoxPR_curve_300dpi}}
+\hfill
+\subfigure[YOLO11n normalised confusion matrix]{\includegraphics[width=0.49\textwidth]{Figures/YOLO11n_confusion_matrix_normalized_300dpi}}
+
+\subfigure[YOLO26n precision--recall curve]{\includegraphics[width=0.49\textwidth]{Figures/YOLO26n_BoxPR_curve_300dpi}}
+\hfill
+\subfigure[YOLO26n normalised confusion matrix]{\includegraphics[width=0.49\textwidth]{Figures/YOLO26n_confusion_matrix_normalized_300dpi}}
+\caption{\small{Precision--recall curves and normalised confusion matrices of YOLO11n (a, b) and YOLO26n (c, d) on the test split}}
+\label{fig:det}
+\end{figure}
+
+\subsection{System-Level Analysis}
+
+Each equipped vehicle passing a spot is treated as an independent trial
+that reports a real hazard with probability $r$ and falsely reports a
+clear spot with probability $q$. The YOLO26n rates of Table~\ref{tab:det}
+give $r=0.859$ for accidents, $r=0.672$ for fallen objects and
+$q=0.218$. Timings assume one equipped vehicle per minute.
+
+\textbf{Confirmation.} A reported hazard is removed before confirmation
+only if the next two vehicles both miss it, so it is confirmed with
+probability $1-(1-r)^2$, which is 0.98 for accidents and 0.89 for fallen
+objects. The first warning arrives after $1/r \approx 1.2$\,min on
+average and confirmation after $2/r \approx 2.3$\,min. A report with a
+confidence of at least 0.8 confirms at once, so the probabilities are
+lower bounds and the delays upper bounds.
+
+\textbf{False reroutes.} Without confirmation every false report
+reroutes traffic, a fraction $q=0.218$ of clear-road passes. With
+confirmation a false report reroutes traffic only if a second vehicle
+reports the same class within 50\,m before two vehicles pass without
+seeing anything. Even if every vehicle were fooled at that spot with
+probability $q$, this happens with probability $1-(1-q)^2 \approx 0.39$,
+which cuts false reroutes to about 0.085 per pass, more than two and a
+half times fewer. Random false alarms rarely line up within 50\,m, so
+the real reduction is larger.
+
+\textbf{Clearance.} Once a hazard has gone, each passing vehicle votes
+not-seen unless it raises a false alarm. Assuming conservatively that
+every false alarm resets the votes, removal needs two successive clean
+passes, and with $p=1-q=0.782$ the expected number of vehicles is
+$1/p+1/p^2 \approx 2.9$, about 2.9\,min instead of the 60\,min accident
+lifetime. A hazard that is still there is wrongly removed only if two
+vehicles in a row miss it, with probability 0.020 for accidents and 0.108
+for fallen objects.
+
+\textbf{Localisation.} Placing a hazard at its first sighting, as plain
+crowdsourced reporting does, misplaces it by roughly the detection
+range, whereas the pass-end estimate of Eq.~(\ref{eq:locate}) removes
+most of this offset and averages out GPS noise. With first detection at
+60\,m, last detection at 8\,m and 15\,m of GPS error, the position error
+falls from about 62\,m under first-sighting placement to about 17\,m
+after a single pass, and to about 7.5\,m after four passes in both
+directions.
+
+\textbf{Direction awareness.} Without the heading test, every
+route-matched vehicle on the other carriageway of a divided road would be
+rerouted for nothing, and because its camera faces away from the hazard,
+two such vehicles would vote a real hazard away. With the test these
+vehicles are only warned and cannot vote.
+
+% ---------------------------------------------------------------------
+\section{Conclusion and Future Work}\label{sec:conclusion}
+
+This paper presented an end-to-end system that turns a smartphone mounted in a vehicle into a source of crowd-verified, direction-aware hazard warnings and automatic reroutes. The deployed YOLO26n detector reached a test mAP@50 of 0.855 and an accident AP@50 of 0.903 on a four-class road-hazard dataset, ahead of YOLO11n's 0.845 mAP@50, without on-device NMS. The analytical system-level results show what the surrounding rules add beyond the detector: confirmation cuts false reroutes from 0.218 to 0.085 per clear-road pass, more than two and a half times fewer, while a real accident is confirmed with probability 0.98; vote-based clearance removes a resolved hazard in about 2.9 minutes rather than the full 60-minute lifetime; and pass-end localisation (Eq.~(\ref{eq:locate})) narrows the position error from roughly 62\,m under naive first-sighting placement to about 17\,m after a single pass and to about 7.5\,m after four passes in both directions. Direction awareness prevents both needless reroutes and false clearance on the opposite carriageway.
+
+These figures are analytical, derived from measured detector rates, not from a field trial with a vehicle fleet; validating them end to end, including alert latency and battery drain, is the next step. The dataset is daylight-heavy with limited flood and fallen-object variety, and the current prototype runs entirely on a smartphone. Future work includes porting the client to a dedicated dashcam and an infotainment platform such as Android Automotive, multi-frame temporal modelling, federated fine-tuning on field data, on-device INT8 quantisation, and emitting standard DENM messages for interoperability with V2X-equipped vehicles. Compared with prior work, the proposed system is the only one that closes the loop from perception to routing on a commodity smartphone, requiring no dedicated in-vehicle hardware or roadside infrastructure.
+
+%
+% ---- Bibliography ----
+%
+\bibliographystyle{splncs04}
+\bibliography{ref}
+
+\end{document}
