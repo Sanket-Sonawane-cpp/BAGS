@@ -10,11 +10,23 @@ unchanged from `sankets_branch`, which this branch was created from.
 
 ```
 springer_paper/
-  paper/            Paper.tex, ref.bib, svproc.cls, Figures/, Reviewer_Comments.md
-  eval/             scripts that re-derive Table 2 / Fig. 2 from the weights below
+  paper/                     Paper.tex, ref.bib, svproc.cls, Figures/, Reviewer_Comments.md,
+                             Paper_ID_450_P2P_Response_Sheet.docx
+  eval/                      scripts that re-derive Table 2 / Fig. 2 from the weights below
+    YOLO26n_val_selected_report.md / YOLO11n_val_selected_report.md
+                             the corrected (validation-split) tau_c + P/R/F1/AP@50 numbers
+    yolo26n_results/         full test-split eval images for the run Table 2/Fig. 2 come
+    yolo11n_results/         from: BoxPR/F1/P/R curves, confusion matrices (raw Ultralytics
+                             output, not the bold-title versions in paper/Figures/), and
+                             val_batch*_labels.jpg / val_batch*_pred.jpg (ground truth vs.
+                             actual model predictions on sample test images)
   weights/
-    yolo26n/        best.pt + exports (onnx/tflite/torchscript), eval_report.md
-    yolo11n/        best.pt + exports (onnx/torchscript), eval_report.md
+    yolo26n/                best.pt + exports (onnx/tflite/torchscript), eval_report.md
+                             (original, leaky-threshold result — kept for comparison)
+      training_artifacts/    args.yaml (hyperparams), labels.jpg (class distribution),
+                             results.csv + results.png (training curves, real logged data),
+                             train_batch*.jpg (sample augmented training batches)
+    yolo11n/                same layout as yolo26n/
 ```
 
 `paper/Paper.tex` compiles standalone with `pdflatex, bibtex, pdflatex, pdflatex`
@@ -80,3 +92,9 @@ and the clean-road negatives described there.
 Both also have ONNX/TorchScript (and YOLO26n has TFLite) exports, matching the
 sizes quoted in the paper's Experimental Work section (9.8 MB / 10.6 MB
 deployed exports).
+
+**Note on `weights/yolo26n/training_artifacts/results.png`:** the original
+training run for YOLO26n never saved this plot (only `results.csv`, the raw
+per-epoch log). It was reconstructed here by plotting that same real
+`results.csv` data — no numbers were invented, it just wasn't rendered as an
+image at training time the way YOLO11n's was.
